@@ -1,74 +1,149 @@
-# AI Web Crawler
+# Universal Web Crawler MCP Server
 
-A intelligent web crawler that reads Google Docs and follows sub-links to download entire document trees as markdown files.
+A comprehensive MCP (Model Context Protocol) server that converts any webpage to markdown. Supports Google Docs, PDFs, and standard web pages with recursive crawling capabilities.
 
 ## Features
 
-- Scrapes Google Docs content and converts to markdown
-- Discovers and follows links within documents
-- Recursive crawling of linked documents
-- Intelligent content extraction and formatting
-- Outputs clean markdown files
+- **Single URL Crawling**: Convert any webpage to clean markdown
+- **Recursive Crawling**: Follow internal links to crawl entire documentation sites
+- **Multiple Content Types**: Google Docs, PDFs, HTML pages
+- **Security First**: SSRF protection and URL validation
+- **Rate Limiting**: Respectful crawling with configurable delays
+- **Real-time Progress**: Streaming progress updates for long crawls
+- **Flexible Output**: Combined or individual markdown files
 
-## Usage
+## Quick Start
 
-Basic usage:
+### 1. Install Dependencies
 ```bash
-python crawler.py <google_docs_url>
+npm install
 ```
 
-Advanced usage with options:
+### 2. Build the Project
 ```bash
-python crawler.py "https://docs.google.com/document/d/your-doc-id/mobilebasic" \
-  --max-depth 3 \
-  --delay 1.0 \
-  --output-dir output \
-  --verbose
+npm run build
 ```
 
-## Example
-
+### 3. Configure Environment (Optional)
 ```bash
-python crawler.py "https://docs.google.com/document/d/1rsaK53T3Lg5KoGwvf8ukOUvbELRtH-V0LnOIFDxBryE/mobilebasic"
+cp .env.example .env
+# Edit .env with your preferences
 ```
 
-This will:
-- Start from the specified Google Doc
-- Follow all Google Docs links found within
-- Recursively crawl up to depth 3 (configurable)
-- Save individual markdown files to `output/`
-- Create a combined `output/combined_crawl.md` file
-
-## Command Line Options
-
-- `--max-depth N`: Maximum crawl depth (default: 3)
-- `--delay N`: Delay between requests in seconds (default: 1.0)
-- `--output-dir DIR`: Output directory for markdown files (default: output)
-- `--verbose, -v`: Enable verbose logging
-
-## Requirements
-
-- Python 3.8+
-- requests
-- beautifulsoup4
-- markdownify
-- urllib3
-- lxml
-
-## Installation
-
+### 4. Start the MCP Server
 ```bash
-pip install -r requirements.txt
+npm run dev
 ```
 
-## Output
+## MCP Tools
 
-The crawler generates:
-- Individual markdown files for each discovered document
-- A combined `combined_crawl.md` file with all content
-- Preserves document structure and formatting
-- Includes source URLs and crawl depth information
+### `webcrawl_single`
+Extract content from a single webpage and convert to markdown.
 
-## Test Results
+**Parameters:**
+- `url` (required): URL to crawl
+- `timeout`: Request timeout in seconds (default: 30)
+- `headers`: Custom HTTP headers
+- `format`: Output format - 'markdown' or 'raw' (default: markdown)
 
-Successfully tested on a complex Google Docs tree, crawling 39 documents and generating 5,691 lines of combined markdown content.
+**Example:**
+```json
+{
+  "url": "https://docs.example.com/getting-started",
+  "timeout": 45,
+  "format": "markdown"
+}
+```
+
+### `webcrawl_recursive` 
+Recursively crawl website starting from URL, following internal links.
+
+**Parameters:**
+- `url` (required): Starting URL for recursive crawl
+- `max_depth`: Maximum crawl depth (default: 3, max: 10)
+- `max_pages`: Maximum pages to crawl (default: 50, max: 500)
+- `delay`: Delay between requests in seconds (default: 1)
+- `domain_only`: Only crawl same domain (default: true)
+- `include_patterns`: URL patterns to include (regex)
+- `exclude_patterns`: URL patterns to exclude (regex)
+- `output_format`: 'individual', 'combined', or 'both' (default: combined)
+
+**Example:**
+```json
+{
+  "url": "https://docs.example.com",
+  "max_depth": 3,
+  "max_pages": 100,
+  "delay": 1,
+  "domain_only": true,
+  "output_format": "combined"
+}
+```
+
+## Claude Desktop Integration
+
+Add to your Claude Desktop configuration:
+
+```json
+{
+  "mcpServers": {
+    "webcrawler": {
+      "command": "node",
+      "args": ["/path/to/universal-webcrawler-mcp/dist/server.js"]
+    }
+  }
+}
+```
+
+## Remote Deployment
+
+Deploy to Google Cloud Run for remote access:
+
+```bash
+# Build for production
+npm run build
+
+# Deploy to Google Cloud Run
+gcloud run deploy webcrawler-mcp --source . --platform managed
+```
+
+## Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `PORT` | Server port | 3001 |
+| `NODE_ENV` | Environment | development |
+| `CRAWLER_TIMEOUT` | Request timeout (ms) | 30000 |
+| `CRAWLER_MAX_DEPTH` | Max crawl depth | 10 |
+| `CRAWLER_MAX_PAGES` | Max pages per crawl | 500 |
+| `CRAWLER_DELAY` | Delay between requests (ms) | 1000 |
+| `REDIS_URL` | Redis connection (optional) | - |
+| `FIREBASE_PROJECT_ID` | Firebase project (remote) | - |
+
+## Development
+
+```bash
+# Development mode with hot reload
+npm run dev
+
+# Type checking
+npm run type-check
+
+# Linting
+npm run lint
+
+# Tests
+npm test
+```
+
+## Architecture
+
+- **MCP Server**: Standard MCP protocol implementation
+- **Content Extraction**: Cheerio for HTML, pdf-parse for PDFs, Google Docs API
+- **Security**: URL validation and SSRF prevention
+- **Performance**: Streaming responses and optional Redis caching
+- **Scalability**: Stateless design for horizontal scaling
+
+## License
+
+MIT
