@@ -72,6 +72,32 @@ const TOOLS: Tool[] = [
           enum: ['markdown', 'raw'],
           description: 'Output format (default: markdown)',
           default: 'markdown'
+        },
+        use_google_api: {
+          type: 'boolean',
+          description: 'Use Google Docs API for enhanced extraction (requires credentials)',
+          default: false
+        },
+        download_images: {
+          type: 'boolean',
+          description: 'Download and process images from Google Docs',
+          default: false
+        },
+        google_service_account: {
+          type: 'string',
+          description: 'Path to Google service account key file'
+        },
+        google_oauth_client_id: {
+          type: 'string',
+          description: 'Google OAuth 2.0 client ID'
+        },
+        google_oauth_client_secret: {
+          type: 'string',
+          description: 'Google OAuth 2.0 client secret'
+        },
+        google_oauth_refresh_token: {
+          type: 'string',
+          description: 'Google OAuth 2.0 refresh token'
         }
       },
       required: ['url']

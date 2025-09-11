@@ -10,6 +10,13 @@ export interface CrawlSingleArgs {
   timeout?: number;
   headers?: Record<string, string>;
   format?: 'markdown' | 'raw';
+  // Enhanced Google Docs options
+  use_google_api?: boolean;
+  download_images?: boolean;
+  google_service_account?: string;
+  google_oauth_client_id?: string;
+  google_oauth_client_secret?: string;
+  google_oauth_refresh_token?: string;
 }
 
 export interface CrawlRecursiveArgs {
@@ -33,6 +40,12 @@ export interface CrawlResult {
     wordCount: number;
     crawlTime: number;
     links?: string[];
+    googleDocs?: {
+      documentId?: string;
+      createdTime?: string;
+      modifiedTime?: string;
+      apiExtraction?: boolean;
+    };
   };
   error?: string;
 }
@@ -60,12 +73,33 @@ export class WebCrawlerTool {
         throw new Error(`Invalid URL: ${validationResult.reason}`);
       }
 
-      // Extract content
-      const result = await this.contentExtractor.extract(args.url, {
+      // Prepare extraction options
+      const extractOptions: any = {
         timeout: args.timeout ? args.timeout * 1000 : config.crawler.requestTimeout,
         headers: args.headers,
         format: args.format || 'markdown'
-      });
+      };
+
+      // Add Google Docs API options if provided
+      if (args.use_google_api) {
+        extractOptions.useGoogleAPI = true;
+        extractOptions.downloadImages = args.download_images;
+        
+        if (args.google_service_account) {
+          extractOptions.serviceAccountKey = args.google_service_account;
+        }
+        
+        if (args.google_oauth_client_id && args.google_oauth_client_secret && args.google_oauth_refresh_token) {
+          extractOptions.oauthCredentials = {
+            clientId: args.google_oauth_client_id,
+            clientSecret: args.google_oauth_client_secret,
+            refreshToken: args.google_oauth_refresh_token
+          };
+        }
+      }
+
+      // Extract content
+      const result = await this.contentExtractor.extract(args.url, extractOptions);
 
       const crawlTime = Date.now() - startTime;
       

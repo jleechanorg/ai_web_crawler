@@ -7,10 +7,12 @@ A comprehensive MCP (Model Context Protocol) server that converts any webpage to
 - **Single URL Crawling**: Convert any webpage to clean markdown
 - **Recursive Crawling**: Follow internal links to crawl entire documentation sites
 - **Multiple Content Types**: Google Docs, PDFs, HTML pages
+- **Enhanced Google Docs**: API-based extraction with better formatting, images, and links
 - **Security First**: SSRF protection and URL validation
 - **Rate Limiting**: Respectful crawling with configurable delays
 - **Real-time Progress**: Streaming progress updates for long crawls
 - **Flexible Output**: Combined or individual markdown files
+- **Authentication Support**: Google OAuth 2.0 and Service Account authentication
 
 ## Quick Start
 
@@ -45,13 +47,22 @@ Extract content from a single webpage and convert to markdown.
 - `timeout`: Request timeout in seconds (default: 30)
 - `headers`: Custom HTTP headers
 - `format`: Output format - 'markdown' or 'raw' (default: markdown)
+- `use_google_api`: Use Google Docs API for enhanced extraction (default: false)
+- `download_images`: Download and process images from Google Docs (default: false)
+- `google_service_account`: Path to Google service account key file
+- `google_oauth_client_id`: Google OAuth 2.0 client ID
+- `google_oauth_client_secret`: Google OAuth 2.0 client secret  
+- `google_oauth_refresh_token`: Google OAuth 2.0 refresh token
 
 **Example:**
 ```json
 {
-  "url": "https://docs.example.com/getting-started",
+  "url": "https://docs.google.com/document/d/1abc123/edit",
   "timeout": 45,
-  "format": "markdown"
+  "format": "markdown",
+  "use_google_api": true,
+  "download_images": true,
+  "google_service_account": "/path/to/service-account.json"
 }
 ```
 

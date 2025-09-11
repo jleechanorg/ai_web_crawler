@@ -6,14 +6,28 @@ import { logger } from '../utils/logger.js';
 import { config } from '../config/index.js';
 import { CrawlResult } from '../tools/webcrawler.js';
 
+// Export CrawlResult for use by enhanced extractor
+export type { CrawlResult };
+import { EnhancedGoogleDocsExtractor, GoogleDocsOptions } from './googleDocsEnhanced.js';
+
 export interface ExtractOptions {
   timeout?: number;
   headers?: Record<string, string>;
   format?: 'markdown' | 'raw';
+  // Enhanced Google Docs options
+  useGoogleAPI?: boolean;
+  downloadImages?: boolean;
+  serviceAccountKey?: string;
+  oauthCredentials?: {
+    clientId: string;
+    clientSecret: string;
+    refreshToken: string;
+  };
 }
 
 export class ContentExtractor {
   private turndownService: TurndownService;
+  private enhancedGoogleDocsExtractor: EnhancedGoogleDocsExtractor;
 
   constructor() {
     this.turndownService = new TurndownService({
@@ -38,6 +52,9 @@ export class ContentExtractor {
         return `[${content}](${href})`;
       }
     });
+
+    // Initialize enhanced Google Docs extractor
+    this.enhancedGoogleDocsExtractor = new EnhancedGoogleDocsExtractor();
   }
 
   async extract(url: string, options: ExtractOptions = {}): Promise<CrawlResult> {
@@ -48,7 +65,14 @@ export class ContentExtractor {
 
       // Determine content type and extraction method
       if (this.isGoogleDocsUrl(url)) {
-        return await this.extractGoogleDocs(url, options, startTime);
+        // Use enhanced Google Docs extraction if API credentials provided
+        if (options.useGoogleAPI || options.serviceAccountKey || options.oauthCredentials) {
+          logger.info('Using enhanced Google Docs API extraction', { url });
+          return await this.enhancedGoogleDocsExtractor.extract(url, options as GoogleDocsOptions);
+        } else {
+          logger.info('Using fallback HTML export extraction', { url });
+          return await this.extractGoogleDocs(url, options, startTime);
+        }
       } else if (url.toLowerCase().endsWith('.pdf')) {
         return await this.extractPDF(url, options, startTime);
       } else {
