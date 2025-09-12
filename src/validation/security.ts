@@ -1,5 +1,6 @@
 import { promises as dns } from 'dns';
 import { isIP } from 'net';
+import path from 'path';
 
 export interface ValidationResult {
   isValid: boolean;
@@ -212,7 +213,6 @@ export function validateRegexPattern(pattern: string): ValidationResult {
  */
 export function validateFilePath(filePath: string, allowedBase: string): ValidationResult {
   try {
-    const path = require('path');
     const resolvedBase = path.resolve(allowedBase);
     const resolvedPath = path.resolve(filePath);
     
