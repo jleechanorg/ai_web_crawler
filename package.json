@@ -1,7 +1,7 @@
 {
   "name": "@jleechanorg/web-crawler-mcp",
   "version": "1.0.0",
-  "description": "Simple MCP server for web crawling and content extraction",
+  "description": "MCP server that wraps the existing Python Google Docs crawler",
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
@@ -11,16 +11,14 @@
   },
   "keywords": [
     "mcp",
+    "google-docs",
     "web-crawler",
-    "content-extraction"
+    "python-wrapper"
   ],
   "author": "jleechanorg",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
-    "cheerio": "^1.0.0",
-    "axios": "^1.6.0",
-    "turndown": "^7.1.3"
+    "@modelcontextprotocol/sdk": "^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",

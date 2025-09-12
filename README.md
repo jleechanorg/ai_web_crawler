@@ -1,95 +1,75 @@
-# Web Crawler MCP Server
+# AI Web Crawler MCP Server
 
-A simple MCP (Model Context Protocol) server for web crawling and content extraction. Converts web pages to clean markdown format.
+A Model Context Protocol (MCP) server that provides Google Docs crawling capabilities by wrapping the existing Python-based crawler.
+
+## Overview
+
+This MCP server acts as a bridge between MCP clients (like Claude Code) and the existing Python Google Docs crawler. Instead of reimplementing the crawling logic in TypeScript, it leverages the proven Python implementation via subprocess execution.
 
 ## Features
 
-- **Web Page Crawling**: Extract content from any web page
-- **Markdown Conversion**: Clean HTML to markdown conversion
-- **MCP Integration**: Works with any MCP-compatible client
-- **Simple & Fast**: Lightweight implementation focused on core functionality
+- **Google Docs Crawling**: Recursively crawl Google Docs and linked documents
+- **Markdown Conversion**: Extract and convert content to clean markdown format  
+- **MCP Integration**: Expose crawling functionality as MCP tools
+- **Result Management**: Retrieve and access crawled content through the MCP interface
 
-## Installation
+## Available Tools
 
+### `crawl_google_docs`
+Initiates a crawling operation using the Python crawler.
+
+**Parameters:**
+- `url` (required): Google Docs URL to start crawling from
+- `max_depth` (optional): Maximum crawl depth (default: 3)
+- `output_dir` (optional): Output directory for results (default: "output")
+- `delay` (optional): Delay between requests in seconds (default: 1.0)
+
+### `get_crawl_results` 
+Retrieves results from the most recent crawl operation.
+
+**Parameters:**
+- `output_dir` (optional): Directory to read results from (default: "output")
+- `include_combined` (optional): Include combined markdown content (default: true)
+
+## Requirements
+
+- Node.js 18+
+- Python 3.x
+- Python dependencies (see existing Python crawler requirements)
+
+## Setup
+
+1. Install Node.js dependencies:
 ```bash
-# Install dependencies
 npm install
+```
 
-# Build the project
+2. Build the TypeScript code:
+```bash
 npm run build
 ```
 
+3. Ensure Python crawler dependencies are installed (see existing setup)
+
 ## Usage
 
-### As MCP Server
-
-Start the server:
+Start the MCP server:
 ```bash
 npm start
 ```
 
-The server provides one MCP tool:
+The server will listen for MCP requests on stdio and execute the Python crawler as needed.
 
-#### `crawl_url`
-Extract content from a web page and convert to markdown.
+## Architecture
 
-**Parameters:**
-- `url` (string, required): The URL to crawl
-
-**Example:**
-```json
-{
-  "name": "crawl_url",
-  "arguments": {
-    "url": "https://example.com/article"
-  }
-}
+```
+MCP Client (Claude Code)
+    ↓ (MCP Protocol)
+TypeScript MCP Server
+    ↓ (subprocess)
+Python Crawler (crawler.py)
+    ↓
+Google Docs Content → Markdown Files
 ```
 
-**Response:**
-```json
-{
-  "success": true,
-  "url": "https://example.com/article",
-  "title": "Article Title",
-  "content": "# Article Title\n\nArticle content in markdown format..."
-}
-```
-
-### As Standalone Module
-
-```typescript
-import { WebCrawler } from './crawler.js';
-
-const crawler = new WebCrawler();
-const result = await crawler.crawl('https://example.com');
-
-if (result.success) {
-  console.log('Title:', result.title);
-  console.log('Content:', result.content);
-} else {
-  console.error('Error:', result.error);
-}
-```
-
-## Configuration
-
-The crawler includes:
-- **30 second timeout** for requests
-- **User-Agent** header to avoid blocking
-- **Error handling** for invalid URLs and network issues
-- **Content cleaning** removes scripts, styles, navigation, and footer elements
-
-## Development
-
-```bash
-# Watch mode for development
-npm run dev
-
-# Build for production  
-npm run build
-```
-
-## License
-
-MIT
+This approach maintains the existing, working Python crawler logic while providing a clean MCP interface for integration with modern AI tooling.

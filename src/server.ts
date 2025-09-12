@@ -5,7 +5,9 @@ import {
   ListToolsRequestSchema,
   Tool
 } from '@modelcontextprotocol/sdk/types.js';
-import { WebCrawler } from './crawler.js';
+import { spawn } from 'child_process';
+import { promises as fs } from 'fs';
+import path from 'path';
 
 const server = new Server(
   {
@@ -19,24 +21,171 @@ const server = new Server(
   }
 );
 
-const crawler = new WebCrawler();
-
 const tools: Tool[] = [
   {
-    name: 'crawl_url',
-    description: 'Crawl a web page and extract its content as markdown',
+    name: 'crawl_google_docs',
+    description: 'Crawl Google Docs and extract content as markdown using the existing Python crawler',
     inputSchema: {
       type: 'object',
       properties: {
         url: {
           type: 'string',
-          description: 'The URL to crawl'
+          description: 'The Google Docs URL to crawl'
+        },
+        max_depth: {
+          type: 'number',
+          description: 'Maximum crawl depth (default: 3)',
+          default: 3
+        },
+        output_dir: {
+          type: 'string',
+          description: 'Output directory for markdown files (default: output)',
+          default: 'output'
+        },
+        delay: {
+          type: 'number',
+          description: 'Delay between requests in seconds (default: 1.0)',
+          default: 1.0
         }
       },
       required: ['url']
     }
+  },
+  {
+    name: 'get_crawl_results',
+    description: 'Get the results from the last crawl operation',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        output_dir: {
+          type: 'string',
+          description: 'Output directory to read results from (default: output)',
+          default: 'output'
+        },
+        include_combined: {
+          type: 'boolean',
+          description: 'Include the combined markdown file content (default: true)',
+          default: true
+        }
+      }
+    }
   }
 ];
+
+interface CrawlResult {
+  success: boolean;
+  message: string;
+  files_created?: string[];
+  combined_content?: string;
+  error?: string;
+}
+
+async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = 'output', delay: number = 1.0): Promise<CrawlResult> {
+  return new Promise((resolve) => {
+    const args = [
+      'crawler.py',
+      url,
+      '--max-depth', maxDepth.toString(),
+      '--output-dir', outputDir,
+      '--delay', delay.toString(),
+      '--verbose'
+    ];
+
+    const python = spawn('python3', args);
+    let stdout = '';
+    let stderr = '';
+
+    python.stdout.on('data', (data) => {
+      stdout += data.toString();
+    });
+
+    python.stderr.on('data', (data) => {
+      stderr += data.toString();
+    });
+
+    python.on('close', (code) => {
+      if (code === 0) {
+        resolve({
+          success: true,
+          message: `Crawl completed successfully. Output saved to ${outputDir}/`,
+          files_created: stdout.match(/Saved: (.+\.md)/g) || []
+        });
+      } else {
+        resolve({
+          success: false,
+          message: 'Crawl failed',
+          error: stderr || stdout
+        });
+      }
+    });
+
+    python.on('error', (error) => {
+      resolve({
+        success: false,
+        message: 'Failed to start Python crawler',
+        error: error.message
+      });
+    });
+  });
+}
+
+async function getCrawlResults(outputDir: string = 'output', includeCombined: boolean = true): Promise<CrawlResult> {
+  try {
+    // Check if output directory exists
+    try {
+      await fs.access(outputDir);
+    } catch {
+      return {
+        success: false,
+        message: `Output directory '${outputDir}' does not exist`,
+        error: 'Directory not found'
+      };
+    }
+
+    // List all markdown files in output directory
+    const files = await fs.readdir(outputDir);
+    const markdownFiles = files.filter(file => file.endsWith('.md'));
+
+    if (markdownFiles.length === 0) {
+      return {
+        success: false,
+        message: `No markdown files found in '${outputDir}'`,
+        error: 'No results found'
+      };
+    }
+
+    let combinedContent = '';
+    if (includeCombined) {
+      const combinedPath = path.join(outputDir, 'combined_crawl.md');
+      try {
+        combinedContent = await fs.readFile(combinedPath, 'utf-8');
+      } catch {
+        // If combined file doesn't exist, create a simple combined version
+        combinedContent = 'Combined file not found. Individual files available:\n\n';
+        for (const file of markdownFiles) {
+          if (file !== 'combined_crawl.md') {
+            const filePath = path.join(outputDir, file);
+            const content = await fs.readFile(filePath, 'utf-8');
+            combinedContent += `## ${file}\n\n${content}\n\n---\n\n`;
+          }
+        }
+      }
+    }
+
+    return {
+      success: true,
+      message: `Found ${markdownFiles.length} markdown files in '${outputDir}'`,
+      files_created: markdownFiles.map(file => path.join(outputDir, file)),
+      combined_content: includeCombined ? combinedContent : undefined
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Failed to read crawl results',
+      error: error instanceof Error ? error.message : 'Unknown error'
+    };
+  }
+}
 
 // List available tools
 server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -47,21 +196,68 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
-  if (name === 'crawl_url') {
-    const { url } = args as { url: string };
-    const result = await crawler.crawl(url);
+  try {
+    if (name === 'crawl_google_docs') {
+      const { url, max_depth = 3, output_dir = 'output', delay = 1.0 } = args as {
+        url: string;
+        max_depth?: number;
+        output_dir?: string;
+        delay?: number;
+      };
 
-    return {
-      content: [
-        {
+      // Validate Google Docs URL
+      if (!url.includes('docs.google.com/document')) {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Invalid URL',
+              error: 'URL must be a Google Docs document'
+            }, null, 2)
+          }]
+        };
+      }
+
+      const result = await runPythonCrawler(url, max_depth, output_dir, delay);
+      
+      return {
+        content: [{
           type: 'text',
           text: JSON.stringify(result, null, 2)
-        }
-      ]
+        }]
+      };
+    }
+
+    if (name === 'get_crawl_results') {
+      const { output_dir = 'output', include_combined = true } = args as {
+        output_dir?: string;
+        include_combined?: boolean;
+      };
+
+      const result = await getCrawlResults(output_dir, include_combined);
+      
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify(result, null, 2)
+        }]
+      };
+    }
+
+    throw new Error(`Unknown tool: ${name}`);
+  } catch (error) {
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          success: false,
+          message: 'Tool execution failed',
+          error: error instanceof Error ? error.message : 'Unknown error'
+        }, null, 2)
+      }]
     };
   }
-
-  throw new Error(`Unknown tool: ${name}`);
 });
 
 export async function startServer() {
