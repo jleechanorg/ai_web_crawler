@@ -52,6 +52,40 @@ const tools: Tool[] = [
     }
   },
   {
+    name: 'crawl_website',
+    description: 'Crawl any website and extract content as markdown using the Python website scraper',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: {
+          type: 'string',
+          description: 'The website URL to crawl'
+        },
+        max_depth: {
+          type: 'number',
+          description: 'Maximum crawl depth (default: 2)',
+          default: 2
+        },
+        max_pages: {
+          type: 'number',
+          description: 'Maximum pages to crawl (default: 10)',
+          default: 10
+        },
+        output_dir: {
+          type: 'string',
+          description: 'Output directory for markdown files (default: output)',
+          default: 'output'
+        },
+        delay: {
+          type: 'number',
+          description: 'Delay between requests in seconds (default: 1.0)',
+          default: 1.0
+        }
+      },
+      required: ['url']
+    }
+  },
+  {
     name: 'get_crawl_results',
     description: 'Get the results from the last crawl operation',
     inputSchema: {
@@ -80,7 +114,7 @@ interface CrawlResult {
   error?: string;
 }
 
-async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = 'output', delay: number = 1.0): Promise<CrawlResult> {
+async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = 'output', delay: number = 1.0, maxPages?: number): Promise<CrawlResult> {
   return new Promise((resolve) => {
     const args = [
       'crawler.py',
@@ -90,6 +124,11 @@ async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: st
       '--delay', delay.toString(),
       '--verbose'
     ];
+    
+    // Add max-pages for website crawling
+    if (maxPages !== undefined) {
+      args.push('--max-pages', maxPages.toString());
+    }
 
     const python = spawn('python3', args);
     let stdout = '';
@@ -220,6 +259,41 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const result = await runPythonCrawler(url, max_depth, output_dir, delay);
+      
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify(result, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'crawl_website') {
+      const { url, max_depth = 2, max_pages = 10, output_dir = 'output', delay = 1.0 } = args as {
+        url: string;
+        max_depth?: number;
+        max_pages?: number;
+        output_dir?: string;
+        delay?: number;
+      };
+
+      // Basic URL validation
+      try {
+        new URL(url);
+      } catch {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Invalid URL',
+              error: 'URL must be a valid web address'
+            }, null, 2)
+          }]
+        };
+      }
+
+      const result = await runPythonCrawler(url, max_depth, output_dir, delay, max_pages);
       
       return {
         content: [{

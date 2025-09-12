@@ -6,14 +6,16 @@ import argparse
 import logging
 import sys
 from google_docs_scraper import GoogleDocsScraper
+from website_scraper import WebsiteScraper
 
 
 def main():
-    parser = argparse.ArgumentParser(description='AI Web Crawler for Google Docs')
-    parser.add_argument('url', help='Starting Google Docs URL to crawl')
+    parser = argparse.ArgumentParser(description='AI Web Crawler for Google Docs and websites')
+    parser.add_argument('url', help='Starting URL to crawl')
     parser.add_argument('--max-depth', type=int, default=3, help='Maximum crawl depth (default: 3)')
     parser.add_argument('--delay', type=float, default=1.0, help='Delay between requests in seconds (default: 1.0)')
     parser.add_argument('--output-dir', default='output', help='Output directory for markdown files (default: output)')
+    parser.add_argument('--max-pages', type=int, default=10, help='Maximum pages to crawl for websites (default: 10)')
     parser.add_argument('--verbose', '-v', action='store_true', help='Enable verbose logging')
     
     args = parser.parse_args()
@@ -25,25 +27,36 @@ def main():
         format='%(asctime)s - %(levelname)s - %(message)s'
     )
     
-    # Validate URL
-    if 'docs.google.com/document' not in args.url:
-        print("Error: URL must be a Google Docs document", file=sys.stderr)
-        sys.exit(1)
+    # Determine crawler type based on URL
+    if 'docs.google.com/document' in args.url:
+        crawler_type = 'google_docs'
+        scraper = GoogleDocsScraper()
+    else:
+        crawler_type = 'website'
+        scraper = WebsiteScraper()
     
     try:
-        scraper = GoogleDocsScraper()
-        
-        print(f"Starting crawl from: {args.url}")
+        print(f"Starting {crawler_type} crawl from: {args.url}")
         print(f"Max depth: {args.max_depth}")
         print(f"Output directory: {args.output_dir}")
+        if crawler_type == 'website':
+            print(f"Max pages: {args.max_pages}")
         print()
         
         # Start crawling
-        results = scraper.crawl_recursive(
-            args.url, 
-            max_depth=args.max_depth,
-            delay=args.delay
-        )
+        if crawler_type == 'google_docs':
+            results = scraper.crawl_recursive(
+                args.url, 
+                max_depth=args.max_depth,
+                delay=args.delay
+            )
+        else:
+            results = scraper.crawl_recursive(
+                args.url, 
+                max_depth=args.max_depth,
+                max_pages=args.max_pages,
+                delay=args.delay
+            )
         
         if not results:
             print("No content was crawled. Check the URL and try again.", file=sys.stderr)
@@ -52,7 +65,8 @@ def main():
         # Save results
         count = scraper.save_content(results, args.output_dir)
         
-        print(f"\n✅ Successfully crawled and saved {count} documents")
+        content_type = "documents" if crawler_type == 'google_docs' else "pages"
+        print(f"\n✅ Successfully crawled and saved {count} {content_type}")
         print(f"📁 Output saved to: {args.output_dir}/")
         print(f"📄 Combined file: {args.output_dir}/combined_crawl.md")
         
