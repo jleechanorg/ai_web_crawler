@@ -130,7 +130,14 @@ async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: st
       args.push('--max-pages', maxPages.toString());
     }
 
-    const python = spawn('python3', args);
+    const pythonPath = process.env.PYTHON_PATH || 'python3';
+    const python = spawn(pythonPath, args, {
+      env: {
+        ...process.env,
+        PATH: '/app/venv/bin:' + process.env.PATH,
+        PYTHONPATH: '/app/venv/lib/python3.12/site-packages'
+      }
+    });
     let stdout = '';
     let stderr = '';
 
