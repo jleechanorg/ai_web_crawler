@@ -9,6 +9,8 @@ import { spawn } from 'child_process';
 import { promises as fs } from 'fs';
 import path from 'path';
 
+const DEFAULT_OUTPUT_DIR = '/tmp/web-crawler';
+
 const server = new Server(
   {
     name: 'web-crawler',
@@ -39,8 +41,8 @@ const tools: Tool[] = [
         },
         output_dir: {
           type: 'string',
-          description: 'Output directory for markdown files (default: output)',
-          default: 'output'
+          description: `Output directory for markdown files (default: ${DEFAULT_OUTPUT_DIR})`,
+          default: DEFAULT_OUTPUT_DIR
         },
         delay: {
           type: 'number',
@@ -73,8 +75,8 @@ const tools: Tool[] = [
         },
         output_dir: {
           type: 'string',
-          description: 'Output directory for markdown files (default: output)',
-          default: 'output'
+          description: `Output directory for markdown files (default: ${DEFAULT_OUTPUT_DIR})`,
+          default: DEFAULT_OUTPUT_DIR
         },
         delay: {
           type: 'number',
@@ -93,8 +95,8 @@ const tools: Tool[] = [
       properties: {
         output_dir: {
           type: 'string',
-          description: 'Output directory to read results from (default: output)',
-          default: 'output'
+          description: `Output directory to read results from (default: ${DEFAULT_OUTPUT_DIR})`,
+          default: DEFAULT_OUTPUT_DIR
         },
         include_combined: {
           type: 'boolean',
@@ -114,7 +116,7 @@ interface CrawlResult {
   error?: string;
 }
 
-async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = 'output', delay: number = 1.0, maxPages?: number): Promise<CrawlResult> {
+async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = DEFAULT_OUTPUT_DIR, delay: number = 1.0, maxPages?: number): Promise<CrawlResult> {
   return new Promise((resolve) => {
     const args = [
       'crawler.py',
@@ -175,7 +177,7 @@ async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: st
   });
 }
 
-async function getCrawlResults(outputDir: string = 'output', includeCombined: boolean = true): Promise<CrawlResult> {
+async function getCrawlResults(outputDir: string = DEFAULT_OUTPUT_DIR, includeCombined: boolean = true): Promise<CrawlResult> {
   try {
     // Check if output directory exists
     try {
@@ -244,7 +246,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   try {
     if (name === 'crawl_google_docs') {
-      const { url, max_depth = 3, output_dir = 'output', delay = 1.0 } = args as {
+      const { url, max_depth = 3, output_dir = DEFAULT_OUTPUT_DIR, delay = 1.0 } = args as {
         url: string;
         max_depth?: number;
         output_dir?: string;
@@ -276,7 +278,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'crawl_website') {
-      const { url, max_depth = 2, max_pages = 10, output_dir = 'output', delay = 1.0 } = args as {
+      const { url, max_depth = 2, max_pages = 10, output_dir = DEFAULT_OUTPUT_DIR, delay = 1.0 } = args as {
         url: string;
         max_depth?: number;
         max_pages?: number;
@@ -311,7 +313,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'get_crawl_results') {
-      const { output_dir = 'output', include_combined = true } = args as {
+      const { output_dir = DEFAULT_OUTPUT_DIR, include_combined = true } = args as {
         output_dir?: string;
         include_combined?: boolean;
       };

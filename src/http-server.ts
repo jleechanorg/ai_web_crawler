@@ -8,6 +8,8 @@ import { server } from './server.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import crypto from 'crypto';
 
+const DEFAULT_OUTPUT_DIR = '/tmp/web-crawler';
+
 const app = express();
 const PORT = process.env.PORT || 8080;
 
@@ -117,7 +119,7 @@ app.post('/mcp', async (req, res) => {
             properties: {
               url: { type: 'string', description: 'The Google Docs URL to crawl' },
               max_depth: { type: 'number', description: 'Maximum crawl depth (default: 3)', default: 3 },
-              output_dir: { type: 'string', description: 'Output directory for markdown files (default: output)', default: 'output' },
+              output_dir: { type: 'string', description: `Output directory for markdown files (default: ${DEFAULT_OUTPUT_DIR})`, default: DEFAULT_OUTPUT_DIR },
               delay: { type: 'number', description: 'Delay between requests in seconds (default: 1.0)', default: 1.0 }
             },
             required: ['url']
@@ -132,7 +134,7 @@ app.post('/mcp', async (req, res) => {
               url: { type: 'string', description: 'The website URL to crawl' },
               max_depth: { type: 'number', description: 'Maximum crawl depth (default: 2)', default: 2 },
               max_pages: { type: 'number', description: 'Maximum pages to crawl (default: 10)', default: 10 },
-              output_dir: { type: 'string', description: 'Output directory for markdown files (default: output)', default: 'output' },
+              output_dir: { type: 'string', description: `Output directory for markdown files (default: ${DEFAULT_OUTPUT_DIR})`, default: DEFAULT_OUTPUT_DIR },
               delay: { type: 'number', description: 'Delay between requests in seconds (default: 1.0)', default: 1.0 }
             },
             required: ['url']
@@ -144,7 +146,7 @@ app.post('/mcp', async (req, res) => {
           inputSchema: {
             type: 'object',
             properties: {
-              output_dir: { type: 'string', description: 'Output directory to read results from (default: output)', default: 'output' },
+              output_dir: { type: 'string', description: `Output directory to read results from (default: ${DEFAULT_OUTPUT_DIR})`, default: DEFAULT_OUTPUT_DIR },
               include_combined: { type: 'boolean', description: 'Include the combined markdown file content (default: true)', default: true }
             }
           }
