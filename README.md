@@ -1,74 +1,95 @@
-# AI Web Crawler
+# Web Crawler MCP Server
 
-A intelligent web crawler that reads Google Docs and follows sub-links to download entire document trees as markdown files.
+A simple MCP (Model Context Protocol) server for web crawling and content extraction. Converts web pages to clean markdown format.
 
 ## Features
 
-- Scrapes Google Docs content and converts to markdown
-- Discovers and follows links within documents
-- Recursive crawling of linked documents
-- Intelligent content extraction and formatting
-- Outputs clean markdown files
-
-## Usage
-
-Basic usage:
-```bash
-python crawler.py <google_docs_url>
-```
-
-Advanced usage with options:
-```bash
-python crawler.py "https://docs.google.com/document/d/your-doc-id/mobilebasic" \
-  --max-depth 3 \
-  --delay 1.0 \
-  --output-dir output \
-  --verbose
-```
-
-## Example
-
-```bash
-python crawler.py "https://docs.google.com/document/d/1rsaK53T3Lg5KoGwvf8ukOUvbELRtH-V0LnOIFDxBryE/mobilebasic"
-```
-
-This will:
-- Start from the specified Google Doc
-- Follow all Google Docs links found within
-- Recursively crawl up to depth 3 (configurable)
-- Save individual markdown files to `output/`
-- Create a combined `output/combined_crawl.md` file
-
-## Command Line Options
-
-- `--max-depth N`: Maximum crawl depth (default: 3)
-- `--delay N`: Delay between requests in seconds (default: 1.0)
-- `--output-dir DIR`: Output directory for markdown files (default: output)
-- `--verbose, -v`: Enable verbose logging
-
-## Requirements
-
-- Python 3.8+
-- requests
-- beautifulsoup4
-- markdownify
-- urllib3
-- lxml
+- **Web Page Crawling**: Extract content from any web page
+- **Markdown Conversion**: Clean HTML to markdown conversion
+- **MCP Integration**: Works with any MCP-compatible client
+- **Simple & Fast**: Lightweight implementation focused on core functionality
 
 ## Installation
 
 ```bash
-pip install -r requirements.txt
+# Install dependencies
+npm install
+
+# Build the project
+npm run build
 ```
 
-## Output
+## Usage
 
-The crawler generates:
-- Individual markdown files for each discovered document
-- A combined `combined_crawl.md` file with all content
-- Preserves document structure and formatting
-- Includes source URLs and crawl depth information
+### As MCP Server
 
-## Test Results
+Start the server:
+```bash
+npm start
+```
 
-Successfully tested on a complex Google Docs tree, crawling 39 documents and generating 5,691 lines of combined markdown content.
+The server provides one MCP tool:
+
+#### `crawl_url`
+Extract content from a web page and convert to markdown.
+
+**Parameters:**
+- `url` (string, required): The URL to crawl
+
+**Example:**
+```json
+{
+  "name": "crawl_url",
+  "arguments": {
+    "url": "https://example.com/article"
+  }
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "url": "https://example.com/article",
+  "title": "Article Title",
+  "content": "# Article Title\n\nArticle content in markdown format..."
+}
+```
+
+### As Standalone Module
+
+```typescript
+import { WebCrawler } from './crawler.js';
+
+const crawler = new WebCrawler();
+const result = await crawler.crawl('https://example.com');
+
+if (result.success) {
+  console.log('Title:', result.title);
+  console.log('Content:', result.content);
+} else {
+  console.error('Error:', result.error);
+}
+```
+
+## Configuration
+
+The crawler includes:
+- **30 second timeout** for requests
+- **User-Agent** header to avoid blocking
+- **Error handling** for invalid URLs and network issues
+- **Content cleaning** removes scripts, styles, navigation, and footer elements
+
+## Development
+
+```bash
+# Watch mode for development
+npm run dev
+
+# Build for production  
+npm run build
+```
+
+## License
+
+MIT
