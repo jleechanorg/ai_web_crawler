@@ -8,6 +8,7 @@ import {
 import { spawn } from 'child_process';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { validateUrlStrict, validateFilePath } from './validation/security.js';
 
 const DEFAULT_OUTPUT_DIR = '/tmp/web-crawler';
 
@@ -179,9 +180,21 @@ async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: st
 
 async function getCrawlResults(outputDir: string = DEFAULT_OUTPUT_DIR, includeCombined: boolean = true): Promise<CrawlResult> {
   try {
+    // Validate and resolve output directory path securely
+    const resolvedDir = path.resolve(outputDir);
+    const allowedBase = path.resolve('/tmp');
+    
+    if (!resolvedDir.startsWith(allowedBase)) {
+      return {
+        success: false,
+        message: `Access denied for '${outputDir}'`,
+        error: 'Path outside allowed base directory'
+      };
+    }
+
     // Check if output directory exists
     try {
-      await fs.access(outputDir);
+      await fs.access(resolvedDir);
     } catch {
       return {
         success: false,
@@ -191,7 +204,7 @@ async function getCrawlResults(outputDir: string = DEFAULT_OUTPUT_DIR, includeCo
     }
 
     // List all markdown files in output directory
-    const files = await fs.readdir(outputDir);
+    const files = await fs.readdir(resolvedDir);
     const markdownFiles = files.filter(file => file.endsWith('.md'));
 
     if (markdownFiles.length === 0) {
@@ -204,7 +217,7 @@ async function getCrawlResults(outputDir: string = DEFAULT_OUTPUT_DIR, includeCo
 
     let combinedContent = '';
     if (includeCombined) {
-      const combinedPath = path.join(outputDir, 'combined_crawl.md');
+      const combinedPath = path.join(resolvedDir, 'combined_crawl.md');
       try {
         combinedContent = await fs.readFile(combinedPath, 'utf-8');
       } catch {
@@ -212,7 +225,7 @@ async function getCrawlResults(outputDir: string = DEFAULT_OUTPUT_DIR, includeCo
         combinedContent = 'Combined file not found. Individual files available:\n\n';
         for (const file of markdownFiles) {
           if (file !== 'combined_crawl.md') {
-            const filePath = path.join(outputDir, file);
+            const filePath = path.join(resolvedDir, file);
             const content = await fs.readFile(filePath, 'utf-8');
             combinedContent += `## ${file}\n\n${content}\n\n---\n\n`;
           }
@@ -223,7 +236,7 @@ async function getCrawlResults(outputDir: string = DEFAULT_OUTPUT_DIR, includeCo
     return {
       success: true,
       message: `Found ${markdownFiles.length} markdown files in '${outputDir}'`,
-      files_created: markdownFiles.map(file => path.join(outputDir, file)),
+      files_created: markdownFiles.map(file => path.join(resolvedDir, file)),
       combined_content: includeCombined ? combinedContent : undefined
     };
   } catch (error) {
@@ -246,6 +259,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   try {
     if (name === 'crawl_google_docs') {
+      // Validate arguments
+      if (!args || typeof args !== 'object') {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Invalid arguments',
+              error: 'Arguments must be an object'
+            }, null, 2)
+          }]
+        };
+      }
+
       const { url, max_depth = 3, output_dir = DEFAULT_OUTPUT_DIR, delay = 1.0 } = args as {
         url: string;
         max_depth?: number;
@@ -253,7 +280,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         delay?: number;
       };
 
-      // Validate Google Docs URL
+      // Validate URL argument
+      if (typeof url !== 'string' || !url.trim()) {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Invalid URL',
+              error: 'URL must be a non-empty string'
+            }, null, 2)
+          }]
+        };
+      }
+
+      // Validate Google Docs URL format
       if (!url.includes('docs.google.com/document')) {
         return {
           content: [{
@@ -267,6 +308,38 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
+      // Security validation
+      const urlValidation = await validateUrlStrict(url);
+      if (!urlValidation.isValid) {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Security validation failed',
+              error: urlValidation.reason
+            }, null, 2)
+          }]
+        };
+      }
+
+      // Validate output directory
+      if (output_dir) {
+        const pathValidation = validateFilePath(output_dir, '/tmp');
+        if (!pathValidation.isValid) {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                success: false,
+                message: 'Invalid output directory',
+                error: pathValidation.reason
+              }, null, 2)
+            }]
+          };
+        }
+      }
+
       const result = await runPythonCrawler(url, max_depth, output_dir, delay);
       
       return {
@@ -278,6 +351,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'crawl_website') {
+      // Validate arguments
+      if (!args || typeof args !== 'object') {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Invalid arguments',
+              error: 'Arguments must be an object'
+            }, null, 2)
+          }]
+        };
+      }
+
       const { url, max_depth = 2, max_pages = 10, output_dir = DEFAULT_OUTPUT_DIR, delay = 1.0 } = args as {
         url: string;
         max_depth?: number;
@@ -286,20 +373,50 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         delay?: number;
       };
 
-      // Basic URL validation
-      try {
-        new URL(url);
-      } catch {
+      // Validate URL argument
+      if (typeof url !== 'string' || !url.trim()) {
         return {
           content: [{
             type: 'text',
             text: JSON.stringify({
               success: false,
               message: 'Invalid URL',
-              error: 'URL must be a valid web address'
+              error: 'URL must be a non-empty string'
             }, null, 2)
           }]
         };
+      }
+
+      // Security validation
+      const urlValidation = await validateUrlStrict(url);
+      if (!urlValidation.isValid) {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Security validation failed',
+              error: urlValidation.reason
+            }, null, 2)
+          }]
+        };
+      }
+
+      // Validate output directory
+      if (output_dir) {
+        const pathValidation = validateFilePath(output_dir, '/tmp');
+        if (!pathValidation.isValid) {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                success: false,
+                message: 'Invalid output directory',
+                error: pathValidation.reason
+              }, null, 2)
+            }]
+          };
+        }
       }
 
       const result = await runPythonCrawler(url, max_depth, output_dir, delay, max_pages);
@@ -313,10 +430,41 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'get_crawl_results') {
-      const { output_dir = DEFAULT_OUTPUT_DIR, include_combined = true } = args as {
+      // Validate arguments if provided
+      if (args && typeof args !== 'object') {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'Invalid arguments',
+              error: 'Arguments must be an object'
+            }, null, 2)
+          }]
+        };
+      }
+
+      const { output_dir = DEFAULT_OUTPUT_DIR, include_combined = true } = (args || {}) as {
         output_dir?: string;
         include_combined?: boolean;
       };
+
+      // Validate output directory path
+      if (output_dir) {
+        const pathValidation = validateFilePath(output_dir, '/tmp');
+        if (!pathValidation.isValid) {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                success: false,
+                message: 'Invalid output directory',
+                error: pathValidation.reason
+              }, null, 2)
+            }]
+          };
+        }
+      }
 
       const result = await getCrawlResults(output_dir, include_combined);
       

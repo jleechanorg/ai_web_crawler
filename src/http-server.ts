@@ -7,6 +7,7 @@ import { spawn } from 'child_process';
 import { server } from './server.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import crypto from 'crypto';
+import { validateUrlStrict } from './validation/security.js';
 
 const DEFAULT_OUTPUT_DIR = '/tmp/web-crawler';
 
