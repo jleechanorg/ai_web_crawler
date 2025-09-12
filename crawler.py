@@ -34,15 +34,17 @@ def main():
     # Determine crawler type based on URL
     if 'docs.google.com/document' in args.url:
         crawler_type = 'google_docs'
-        scraper = GoogleDocsScraper(
-            auth_mode=args.auth_mode,
-            credentials_path=args.credentials_path,
-            download_images=args.download_images,
-            fix_links=not args.no_fix_links
-        )
+        scraper_class = GoogleDocsScraper
+        scraper_kwargs = {
+            'auth_mode': args.auth_mode,
+            'credentials_path': args.credentials_path,
+            'download_images': args.download_images,
+            'fix_links': not args.no_fix_links
+        }
     else:
         crawler_type = 'website'
-        scraper = WebsiteScraper()
+        scraper_class = WebsiteScraper
+        scraper_kwargs = {}
     
     try:
         print(f"Starting {crawler_type} crawl from: {args.url}")
@@ -58,27 +60,28 @@ def main():
             print(f"Max pages: {args.max_pages}")
         print()
         
-        # Start crawling
-        if crawler_type == 'google_docs':
-            results = scraper.crawl_recursive(
-                args.url, 
-                max_depth=args.max_depth,
-                delay=args.delay
-            )
-        else:
-            results = scraper.crawl_recursive(
-                args.url, 
-                max_depth=args.max_depth,
-                max_pages=args.max_pages,
-                delay=args.delay
-            )
-        
-        if not results:
-            print("No content was crawled. Check the URL and try again.", file=sys.stderr)
-            sys.exit(1)
-        
-        # Save results
-        count = scraper.save_content(results, args.output_dir)
+        # Start crawling with proper resource management
+        with scraper_class(**scraper_kwargs) as scraper:
+            if crawler_type == 'google_docs':
+                results = scraper.crawl_recursive(
+                    args.url, 
+                    max_depth=args.max_depth,
+                    delay=args.delay
+                )
+            else:
+                results = scraper.crawl_recursive(
+                    args.url, 
+                    max_depth=args.max_depth,
+                    max_pages=args.max_pages,
+                    delay=args.delay
+                )
+            
+            if not results:
+                print("No content was crawled. Check the URL and try again.", file=sys.stderr)
+                sys.exit(1)
+            
+            # Save results
+            count = scraper.save_content(results, args.output_dir)
         
         content_type = "documents" if crawler_type == 'google_docs' else "pages"
         print(f"\n✅ Successfully crawled and saved {count} {content_type}")

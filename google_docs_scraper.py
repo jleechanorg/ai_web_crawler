@@ -51,6 +51,8 @@ class GoogleDocsScraper:
         self.fix_links = fix_links
         self.visited_urls = set()
         self.image_cache = {}
+        self.last_api_call = 0
+        self.min_api_interval = 0.1  # Minimum 100ms between API calls
         
         # HTTP session setup
         self.session = requests.Session()
@@ -78,21 +80,29 @@ class GoogleDocsScraper:
                 creds, _ = default(scopes=scopes)
                 logging.info("Using Application Default Credentials")
             elif self.auth_mode == 'api_oauth' and self.credentials_path:
-                # OAuth flow
-                if os.path.exists('token.json'):
-                    creds = Credentials.from_authorized_user_file('token.json', scopes)
+                # OAuth flow with secure token storage
+                token_file = os.path.join(os.path.expanduser('~'), '.ai_crawler_token.json')
+                if os.path.exists(token_file):
+                    # Set secure permissions (owner read/write only)
+                    os.chmod(token_file, 0o600)
+                    creds = Credentials.from_authorized_user_file(token_file, scopes)
                 
                 if not creds or not creds.valid:
                     if creds and creds.expired and creds.refresh_token:
                         creds.refresh(Request())
                     else:
+                        if not self.credentials_path or not os.path.exists(self.credentials_path):
+                            raise ValueError("OAuth credentials file is required for api_oauth mode")
                         flow = InstalledAppFlow.from_client_secrets_file(
                             self.credentials_path, scopes)
                         creds = flow.run_local_server(port=0)
                     
-                    # Save credentials for next run
-                    with open('token.json', 'w') as token:
+                    # Save credentials securely in user's home directory
+                    with open(token_file, 'w') as token:
                         token.write(creds.to_json())
+                    # Ensure secure permissions (owner read/write only)
+                    os.chmod(token_file, 0o600)
+                    logging.info(f"Credentials saved securely to {token_file}")
                 
                 logging.info("Using OAuth 2.0 credentials")
             
@@ -121,10 +131,22 @@ class GoogleDocsScraper:
         return url
     
     def extract_document_id(self, url):
-        """Extract document ID from various Google Docs URL formats."""
-        doc_id_pattern = r'/document/d/([a-zA-Z0-9-_]+)'
-        match = re.search(doc_id_pattern, url)
-        return match.group(1) if match else None
+        """Extract and validate document ID from Google Docs URL."""
+        # Enhanced pattern to validate proper Google Docs document ID format
+        doc_id_pattern = r'/document/d/([a-zA-Z0-9-_]{25,})/'
+        match = re.search(doc_id_pattern, url + '/')
+        
+        if match:
+            doc_id = match.group(1)
+            # Additional validation: Google Docs IDs are typically 44 characters
+            if len(doc_id) >= 25 and len(doc_id) <= 50 and re.match(r'^[a-zA-Z0-9-_]+$', doc_id):
+                return doc_id
+            else:
+                logging.warning(f"Invalid document ID format: {doc_id}")
+                return None
+        
+        logging.error(f"Could not extract valid document ID from URL: {url}")
+        return None
     
     def scrape_google_doc_api(self, url):
         """Scrape Google Doc using API (for authenticated access)."""
@@ -144,8 +166,15 @@ class GoogleDocsScraper:
         self.visited_urls.add(url)
         
         try:
+            # Rate limiting for API calls
+            current_time = time.time()
+            time_since_last_call = current_time - self.last_api_call
+            if time_since_last_call < self.min_api_interval:
+                time.sleep(self.min_api_interval - time_since_last_call)
+            
             # Get document content via API
             document = self.docs_service.documents().get(documentId=doc_id).execute()
+            self.last_api_call = time.time()
             
             # Convert API response to markdown
             markdown_content = self._convert_api_doc_to_markdown(document)
@@ -358,39 +387,84 @@ class GoogleDocsScraper:
         return re.sub(image_pattern, replace_image, markdown_content)
     
     def _download_image(self, image_url, doc_id, alt_text):
-        """Download image and return local path."""
+        """Download image and return local path with security validation."""
         if image_url in self.image_cache:
             return self.image_cache[image_url]
         
         try:
+            # Validate image URL
+            if not image_url.startswith(('http://', 'https://')):
+                logging.error(f"Invalid image URL protocol: {image_url}")
+                return None
+            
             response = self.session.get(image_url, timeout=30)
             response.raise_for_status()
             
-            # Generate filename
+            # Validate content type
+            content_type = response.headers.get('content-type', '')
+            if not any(ct in content_type.lower() for ct in ['image/jpeg', 'image/png', 'image/gif', 'image/webp']):
+                logging.warning(f"Unexpected content type for image: {content_type}")
+                return None
+            
+            # Generate secure filename
             if alt_text:
-                filename = re.sub(r'[^\w\-_\.]', '_', alt_text)
+                # Sanitize alt text for filename
+                filename = re.sub(r'[^\w\-_\.]', '_', alt_text[:50])  # Limit length
+                filename = filename.strip('._')  # Remove leading/trailing dots/underscores
             else:
                 filename = f"image_{len(self.image_cache)}"
             
-            # Determine file extension
-            content_type = response.headers.get('content-type', '')
+            # Ensure filename is not empty
+            if not filename:
+                filename = f"image_{len(self.image_cache)}"
+            
+            # Determine file extension securely
             if 'jpeg' in content_type or 'jpg' in content_type:
                 filename += '.jpg'
             elif 'png' in content_type:
                 filename += '.png'
             elif 'gif' in content_type:
                 filename += '.gif'
+            elif 'webp' in content_type:
+                filename += '.webp'
             else:
                 filename += '.jpg'  # default
             
-            # Create images directory
-            images_dir = f"images_{doc_id}"
+            # Create secure images directory with validation
+            if not doc_id or not re.match(r'^[a-zA-Z0-9-_]+$', doc_id):
+                logging.error(f"Invalid doc_id for image directory: {doc_id}")
+                return None
+                
+            images_dir = f"images_{doc_id[:20]}"  # Limit directory name length
+            
+            # Validate directory path
+            abs_images_dir = os.path.abspath(images_dir)
+            current_dir = os.path.abspath('.')
+            if not abs_images_dir.startswith(current_dir):
+                logging.error(f"Invalid image directory path: {abs_images_dir}")
+                return None
+                
             os.makedirs(images_dir, exist_ok=True)
             
             local_path = os.path.join(images_dir, filename)
             
+            # Final path validation
+            abs_local_path = os.path.abspath(local_path)
+            if not abs_local_path.startswith(abs_images_dir):
+                logging.error(f"Path traversal attempt detected: {local_path}")
+                return None
+            
+            # Limit file size (10MB max)
+            content_length = response.headers.get('content-length')
+            if content_length and int(content_length) > 10 * 1024 * 1024:
+                logging.error(f"Image too large: {content_length} bytes")
+                return None
+            
             with open(local_path, 'wb') as f:
                 f.write(response.content)
+            
+            # Set secure file permissions
+            os.chmod(local_path, 0o644)
             
             self.image_cache[image_url] = local_path
             logging.info(f"Downloaded image: {local_path}")
@@ -509,15 +583,33 @@ class GoogleDocsScraper:
         
         logging.info(f"Combined file saved: {combined_path}")
         return len(all_content)
+    
+    def cleanup(self):
+        """Clean up resources and close connections."""
+        try:
+            if hasattr(self, 'session') and self.session:
+                self.session.close()
+                logging.debug("HTTP session closed")
+        except Exception as e:
+            logging.warning(f"Error during cleanup: {e}")
+    
+    def __enter__(self):
+        """Context manager entry."""
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit with cleanup."""
+        self.cleanup()
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     
-    scraper = GoogleDocsScraper()
-    test_url = "https://docs.google.com/document/d/1rsaK53T3Lg5KoGwvf8ukOUvbELRtH-V0LnOIFDxBryE/mobilebasic"
-    
-    results = scraper.crawl_recursive(test_url, max_depth=2)
-    count = scraper.save_content(results)
-    
-    print(f"Crawled and saved {count} documents")
+    # Use context manager for proper resource cleanup
+    with GoogleDocsScraper() as scraper:
+        test_url = "https://docs.google.com/document/d/1rsaK53T3Lg5KoGwvf8ukOUvbELRtH-V0LnOIFDxBryE/mobilebasic"
+        
+        results = scraper.crawl_recursive(test_url, max_depth=2)
+        count = scraper.save_content(results)
+        
+        print(f"Crawled and saved {count} documents")
