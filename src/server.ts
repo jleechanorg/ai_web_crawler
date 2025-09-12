@@ -27,7 +27,7 @@ const server = new Server(
 const tools: Tool[] = [
   {
     name: 'crawl_google_docs',
-    description: 'Crawl Google Docs and extract content as markdown using the existing Python crawler',
+    description: 'Crawl Google Docs and extract content as markdown using the existing Python crawler with enhanced authentication and processing',
     inputSchema: {
       type: 'object',
       properties: {
@@ -49,6 +49,26 @@ const tools: Tool[] = [
           type: 'number',
           description: 'Delay between requests in seconds (default: 1.0)',
           default: 1.0
+        },
+        auth_mode: {
+          type: 'string',
+          description: 'Authentication mode: html_export (default), api_adc, or api_oauth',
+          default: 'html_export',
+          enum: ['html_export', 'api_adc', 'api_oauth']
+        },
+        credentials_path: {
+          type: 'string',
+          description: 'Path to OAuth credentials file (required for api_oauth mode)'
+        },
+        download_images: {
+          type: 'boolean',
+          description: 'Download images locally instead of using Google URIs (default: false)',
+          default: false
+        },
+        fix_links: {
+          type: 'boolean',
+          description: 'Fix Google Docs specific link issues (default: true)',
+          default: true
         }
       },
       required: ['url']
@@ -117,7 +137,7 @@ interface CrawlResult {
   error?: string;
 }
 
-async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = DEFAULT_OUTPUT_DIR, delay: number = 1.0, maxPages?: number): Promise<CrawlResult> {
+async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: string = DEFAULT_OUTPUT_DIR, delay: number = 1.0, maxPages?: number, authMode: string = 'html_export', credentialsPath?: string, downloadImages: boolean = false, fixLinks: boolean = true): Promise<CrawlResult> {
   return new Promise((resolve) => {
     const args = [
       'crawler.py',
@@ -125,8 +145,23 @@ async function runPythonCrawler(url: string, maxDepth: number = 3, outputDir: st
       '--max-depth', maxDepth.toString(),
       '--output-dir', outputDir,
       '--delay', delay.toString(),
+      '--auth-mode', authMode,
       '--verbose'
     ];
+    
+    // Add optional authentication parameters
+    if (credentialsPath) {
+      args.push('--credentials-path', credentialsPath);
+    }
+    
+    // Add enhancement flags
+    if (downloadImages) {
+      args.push('--download-images');
+    }
+    
+    if (!fixLinks) {
+      args.push('--no-fix-links');
+    }
     
     // Add max-pages for website crawling
     if (maxPages !== undefined) {
@@ -273,11 +308,24 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      const { url, max_depth = 3, output_dir = DEFAULT_OUTPUT_DIR, delay = 1.0 } = args as {
+      const { 
+        url, 
+        max_depth = 3, 
+        output_dir = DEFAULT_OUTPUT_DIR, 
+        delay = 1.0,
+        auth_mode = 'html_export',
+        credentials_path,
+        download_images = false,
+        fix_links = true
+      } = args as {
         url: string;
         max_depth?: number;
         output_dir?: string;
         delay?: number;
+        auth_mode?: string;
+        credentials_path?: string;
+        download_images?: boolean;
+        fix_links?: boolean;
       };
 
       // Validate URL argument
@@ -340,7 +388,37 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
       }
 
-      const result = await runPythonCrawler(url, max_depth, output_dir, delay);
+      // Validate credentials path if provided
+      if (auth_mode === 'api_oauth' && !credentials_path) {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              success: false,
+              message: 'OAuth credentials path required',
+              error: 'credentials_path parameter required when using api_oauth auth_mode'
+            }, null, 2)
+          }]
+        };
+      }
+      
+      if (credentials_path) {
+        const pathValidation = validateFilePath(credentials_path, '/');
+        if (!pathValidation.isValid) {
+          return {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({
+                success: false,
+                message: 'Invalid credentials path',
+                error: pathValidation.reason
+              }, null, 2)
+            }]
+          };
+        }
+      }
+
+      const result = await runPythonCrawler(url, max_depth, output_dir, delay, undefined, auth_mode, credentials_path, download_images, fix_links);
       
       return {
         content: [{

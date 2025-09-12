@@ -16,6 +16,10 @@ def main():
     parser.add_argument('--delay', type=float, default=1.0, help='Delay between requests in seconds (default: 1.0)')
     parser.add_argument('--output-dir', default='output', help='Output directory for markdown files (default: output)')
     parser.add_argument('--max-pages', type=int, default=10, help='Maximum pages to crawl for websites (default: 10)')
+    parser.add_argument('--auth-mode', choices=['html_export', 'api_adc', 'api_oauth'], default='html_export', help='Google Docs authentication mode (default: html_export)')
+    parser.add_argument('--credentials-path', help='Path to OAuth credentials file (required for api_oauth mode)')
+    parser.add_argument('--download-images', action='store_true', help='Download images locally instead of using Google URIs')
+    parser.add_argument('--no-fix-links', action='store_true', help='Disable Google Docs link fixing')
     parser.add_argument('--verbose', '-v', action='store_true', help='Enable verbose logging')
     
     args = parser.parse_args()
@@ -30,7 +34,12 @@ def main():
     # Determine crawler type based on URL
     if 'docs.google.com/document' in args.url:
         crawler_type = 'google_docs'
-        scraper = GoogleDocsScraper()
+        scraper = GoogleDocsScraper(
+            auth_mode=args.auth_mode,
+            credentials_path=args.credentials_path,
+            download_images=args.download_images,
+            fix_links=not args.no_fix_links
+        )
     else:
         crawler_type = 'website'
         scraper = WebsiteScraper()
@@ -39,7 +48,13 @@ def main():
         print(f"Starting {crawler_type} crawl from: {args.url}")
         print(f"Max depth: {args.max_depth}")
         print(f"Output directory: {args.output_dir}")
-        if crawler_type == 'website':
+        if crawler_type == 'google_docs':
+            print(f"Authentication mode: {args.auth_mode}")
+            if args.credentials_path:
+                print(f"Credentials file: {args.credentials_path}")
+            print(f"Download images: {args.download_images}")
+            print(f"Fix links: {not args.no_fix_links}")
+        else:
             print(f"Max pages: {args.max_pages}")
         print()
         

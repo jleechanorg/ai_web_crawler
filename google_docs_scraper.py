@@ -1,23 +1,112 @@
 """
-Google Docs scraper that converts documents to markdown.
+Enhanced Google Docs scraper with API authentication, image processing, and link improvements.
+Inspired by gdocs-md-cli patterns while maintaining MCP integration.
 """
 import requests
 import re
-from urllib.parse import urljoin, urlparse
+import os
+import json
+from urllib.parse import urljoin, urlparse, quote
+from pathlib import Path
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 import time
 import logging
 
+# Google API imports (optional - graceful fallback if not available)
+try:
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    from googleapiclient.discovery import build
+    from google.auth import default
+    GOOGLE_API_AVAILABLE = True
+except ImportError:
+    GOOGLE_API_AVAILABLE = False
+    logging.warning("Google API libraries not available. Using HTML export method only.")
+
+# PIL for image processing (optional)
+try:
+    from PIL import Image
+    PIL_AVAILABLE = True
+except ImportError:
+    PIL_AVAILABLE = False
+    logging.warning("Pillow not available. Image processing features disabled.")
+
 
 class GoogleDocsScraper:
-    def __init__(self):
+    def __init__(self, auth_mode='html_export', credentials_path=None, download_images=False, fix_links=True):
+        """
+        Initialize Google Docs scraper with enhanced capabilities.
+        
+        Args:
+            auth_mode: 'html_export' (default), 'api_adc', or 'api_oauth'
+            credentials_path: Path to OAuth credentials file (for api_oauth mode)
+            download_images: Whether to download images locally
+            fix_links: Whether to fix Google Docs specific link issues
+        """
+        self.auth_mode = auth_mode
+        self.credentials_path = credentials_path
+        self.download_images = download_images
+        self.fix_links = fix_links
+        self.visited_urls = set()
+        self.image_cache = {}
+        
+        # HTTP session setup
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         })
-        self.visited_urls = set()
         
+        # Google API service (initialized if needed)
+        self.docs_service = None
+        self.drive_service = None
+        
+        # Initialize Google API if requested and available
+        if auth_mode.startswith('api_') and GOOGLE_API_AVAILABLE:
+            self._init_google_api()
+    
+    def _init_google_api(self):
+        """Initialize Google API services with authentication."""
+        try:
+            creds = None
+            scopes = ['https://www.googleapis.com/auth/documents.readonly',
+                     'https://www.googleapis.com/auth/drive.readonly']
+            
+            if self.auth_mode == 'api_adc':
+                # Application Default Credentials
+                creds, _ = default(scopes=scopes)
+                logging.info("Using Application Default Credentials")
+            elif self.auth_mode == 'api_oauth' and self.credentials_path:
+                # OAuth flow
+                if os.path.exists('token.json'):
+                    creds = Credentials.from_authorized_user_file('token.json', scopes)
+                
+                if not creds or not creds.valid:
+                    if creds and creds.expired and creds.refresh_token:
+                        creds.refresh(Request())
+                    else:
+                        flow = InstalledAppFlow.from_client_secrets_file(
+                            self.credentials_path, scopes)
+                        creds = flow.run_local_server(port=0)
+                    
+                    # Save credentials for next run
+                    with open('token.json', 'w') as token:
+                        token.write(creds.to_json())
+                
+                logging.info("Using OAuth 2.0 credentials")
+            
+            if creds:
+                self.docs_service = build('docs', 'v1', credentials=creds)
+                self.drive_service = build('drive', 'v3', credentials=creds)
+                logging.info("Google API services initialized successfully")
+            else:
+                logging.warning("Failed to initialize Google API credentials")
+                
+        except Exception as e:
+            logging.warning(f"Google API initialization failed: {e}. Falling back to HTML export.")
+            self.auth_mode = 'html_export'
+    
     def convert_google_docs_url(self, url):
         """Convert various Google Docs URL formats to export format."""
         # Extract document ID from various formats
@@ -31,8 +120,63 @@ class GoogleDocsScraper:
         
         return url
     
+    def extract_document_id(self, url):
+        """Extract document ID from various Google Docs URL formats."""
+        doc_id_pattern = r'/document/d/([a-zA-Z0-9-_]+)'
+        match = re.search(doc_id_pattern, url)
+        return match.group(1) if match else None
+    
+    def scrape_google_doc_api(self, url):
+        """Scrape Google Doc using API (for authenticated access)."""
+        if not self.docs_service:
+            logging.warning("Google Docs API not available, falling back to HTML export")
+            return self.scrape_google_doc_html(url)
+        
+        doc_id = self.extract_document_id(url)
+        if not doc_id:
+            logging.error(f"Could not extract document ID from URL: {url}")
+            return None, []
+        
+        if url in self.visited_urls:
+            logging.info(f"Already visited: {url}")
+            return None, []
+        
+        self.visited_urls.add(url)
+        
+        try:
+            # Get document content via API
+            document = self.docs_service.documents().get(documentId=doc_id).execute()
+            
+            # Convert API response to markdown
+            markdown_content = self._convert_api_doc_to_markdown(document)
+            
+            # Extract linked documents
+            links = self._extract_links_from_api_doc(document)
+            
+            # Process images if requested
+            if self.download_images:
+                markdown_content = self._process_images_in_markdown(markdown_content, doc_id)
+            
+            # Fix links if requested
+            if self.fix_links:
+                markdown_content = self._fix_google_docs_links(markdown_content)
+            
+            return markdown_content, links
+            
+        except Exception as e:
+            logging.error(f"Error scraping {url} via API: {str(e)}")
+            logging.info("Falling back to HTML export method")
+            return self.scrape_google_doc_html(url)
+    
     def scrape_google_doc(self, url):
-        """Scrape a Google Doc and return content and links."""
+        """Main method to scrape Google Doc - chooses between API and HTML export."""
+        if self.auth_mode.startswith('api_') and self.docs_service:
+            return self.scrape_google_doc_api(url)
+        else:
+            return self.scrape_google_doc_html(url)
+    
+    def scrape_google_doc_html(self, url):
+        """Scrape Google Doc using HTML export (legacy method)."""
         if url in self.visited_urls:
             logging.info(f"Already visited: {url}")
             return None, []
@@ -60,6 +204,16 @@ class GoogleDocsScraper:
             
             # Extract links that might be Google Docs
             links = self.extract_google_docs_links(soup)
+            
+            # Process images if requested  
+            if self.download_images:
+                doc_id = self.extract_document_id(url)
+                if doc_id:
+                    markdown_content = self._process_images_in_markdown(markdown_content, doc_id)
+            
+            # Fix links if requested
+            if self.fix_links:
+                markdown_content = self._fix_google_docs_links(markdown_content)
             
             return markdown_content, links
             
@@ -89,6 +243,191 @@ class GoogleDocsScraper:
                     links.append(href)
         
         return links
+    
+    def _convert_api_doc_to_markdown(self, document):
+        """Convert Google Docs API response to markdown."""
+        content = document.get('body', {}).get('content', [])
+        markdown_parts = []
+        
+        for element in content:
+            if 'paragraph' in element:
+                paragraph = element['paragraph']
+                text_parts = []
+                
+                for text_element in paragraph.get('elements', []):
+                    if 'textRun' in text_element:
+                        text_content = text_element['textRun'].get('content', '')
+                        text_style = text_element['textRun'].get('textStyle', {})
+                        
+                        # Apply formatting
+                        if text_style.get('bold'):
+                            text_content = f"**{text_content.strip()}**"
+                        if text_style.get('italic'):
+                            text_content = f"*{text_content.strip()}*"
+                        
+                        text_parts.append(text_content)
+                
+                paragraph_text = ''.join(text_parts).strip()
+                
+                # Handle paragraph styles (headings)
+                paragraph_style = paragraph.get('paragraphStyle', {})
+                named_style = paragraph_style.get('namedStyleType', '')
+                
+                if named_style.startswith('HEADING_'):
+                    level = named_style.split('_')[1]
+                    heading_level = min(int(level), 6) if level.isdigit() else 1
+                    paragraph_text = f"{'#' * heading_level} {paragraph_text}"
+                
+                if paragraph_text:
+                    markdown_parts.append(paragraph_text)
+            
+            elif 'table' in element:
+                # Simple table handling
+                table_content = self._convert_table_to_markdown(element['table'])
+                markdown_parts.append(table_content)
+        
+        return '\n\n'.join(markdown_parts)
+    
+    def _convert_table_to_markdown(self, table):
+        """Convert API table to markdown table."""
+        rows = []
+        for row in table.get('tableRows', []):
+            cells = []
+            for cell in row.get('tableCells', []):
+                cell_content = []
+                for content in cell.get('content', []):
+                    if 'paragraph' in content:
+                        text_parts = []
+                        for element in content['paragraph'].get('elements', []):
+                            if 'textRun' in element:
+                                text_parts.append(element['textRun'].get('content', ''))
+                        cell_content.append(''.join(text_parts).strip())
+                cells.append(' '.join(cell_content))
+            rows.append('| ' + ' | '.join(cells) + ' |')
+        
+        if rows:
+            # Add header separator after first row
+            if len(rows) > 1:
+                header_sep = '| ' + ' | '.join(['---'] * len(rows[0].split('|')[1:-1])) + ' |'
+                rows.insert(1, header_sep)
+        
+        return '\n'.join(rows)
+    
+    def _extract_links_from_api_doc(self, document):
+        """Extract Google Docs links from API document."""
+        links = []
+        content = document.get('body', {}).get('content', [])
+        
+        for element in content:
+            if 'paragraph' in element:
+                for text_element in element['paragraph'].get('elements', []):
+                    if 'textRun' in text_element:
+                        text_style = text_element['textRun'].get('textStyle', {})
+                        link = text_style.get('link', {})
+                        url = link.get('url', '')
+                        
+                        if url and 'docs.google.com/document' in url:
+                            if url not in self.visited_urls:
+                                links.append(url)
+        
+        return links
+    
+    def _process_images_in_markdown(self, markdown_content, doc_id):
+        """Download and process images in markdown content."""
+        if not PIL_AVAILABLE:
+            logging.warning("PIL not available, skipping image processing")
+            return markdown_content
+        
+        # Find image URLs in markdown
+        image_pattern = r'!\[([^\]]*)\]\(([^\)]+)\)'
+        
+        def replace_image(match):
+            alt_text = match.group(1)
+            image_url = match.group(2)
+            
+            try:
+                # Download and save image
+                local_path = self._download_image(image_url, doc_id, alt_text)
+                if local_path:
+                    return f"![{alt_text}]({local_path})"
+            except Exception as e:
+                logging.warning(f"Failed to process image {image_url}: {e}")
+            
+            return match.group(0)  # Return original if failed
+        
+        return re.sub(image_pattern, replace_image, markdown_content)
+    
+    def _download_image(self, image_url, doc_id, alt_text):
+        """Download image and return local path."""
+        if image_url in self.image_cache:
+            return self.image_cache[image_url]
+        
+        try:
+            response = self.session.get(image_url, timeout=30)
+            response.raise_for_status()
+            
+            # Generate filename
+            if alt_text:
+                filename = re.sub(r'[^\w\-_\.]', '_', alt_text)
+            else:
+                filename = f"image_{len(self.image_cache)}"
+            
+            # Determine file extension
+            content_type = response.headers.get('content-type', '')
+            if 'jpeg' in content_type or 'jpg' in content_type:
+                filename += '.jpg'
+            elif 'png' in content_type:
+                filename += '.png'
+            elif 'gif' in content_type:
+                filename += '.gif'
+            else:
+                filename += '.jpg'  # default
+            
+            # Create images directory
+            images_dir = f"images_{doc_id}"
+            os.makedirs(images_dir, exist_ok=True)
+            
+            local_path = os.path.join(images_dir, filename)
+            
+            with open(local_path, 'wb') as f:
+                f.write(response.content)
+            
+            self.image_cache[image_url] = local_path
+            logging.info(f"Downloaded image: {local_path}")
+            return local_path
+            
+        except Exception as e:
+            logging.error(f"Failed to download image {image_url}: {e}")
+            return None
+    
+    def _fix_google_docs_links(self, markdown_content):
+        """Fix Google Docs specific link issues."""
+        # Fix header links that Google Docs creates incorrectly
+        # Pattern: [text](https://docs.google.com/document/d/DOC_ID/edit#heading=h.HEADING_ID)
+        header_link_pattern = r'\[([^\]]+)\]\(https://docs\.google\.com/document/d/[^/]+/edit#heading=h\.[^\)]+\)'
+        
+        def fix_header_link(match):
+            text = match.group(1)
+            # Convert to proper markdown header link
+            anchor = re.sub(r'[^\w\-_]', '-', text.lower())
+            return f"[{text}](#{anchor})"
+        
+        markdown_content = re.sub(header_link_pattern, fix_header_link, markdown_content)
+        
+        # Fix Google redirect URLs
+        redirect_pattern = r'\[([^\]]+)\]\(https://www\.google\.com/url\?q=([^&]+)&[^\)]*\)'
+        
+        def fix_redirect_link(match):
+            text = match.group(1)
+            url = match.group(2)
+            # URL decode the actual URL
+            import urllib.parse
+            decoded_url = urllib.parse.unquote(url)
+            return f"[{text}]({decoded_url})"
+        
+        markdown_content = re.sub(redirect_pattern, fix_redirect_link, markdown_content)
+        
+        return markdown_content
     
     def crawl_recursive(self, start_url, max_depth=3, delay=1):
         """Recursively crawl Google Docs starting from a URL."""
@@ -139,8 +478,7 @@ class GoogleDocsScraper:
             return f"doc_{safe_url}.md"
     
     def save_content(self, all_content, output_dir="output"):
-        """Save all crawled content to files."""
-        import os
+        """Save all crawled content to files with enhanced metadata."""
         
         os.makedirs(output_dir, exist_ok=True)
         
@@ -150,7 +488,10 @@ class GoogleDocsScraper:
             
             with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(f"# Document from: {data['url']}\n")
-                f.write(f"# Crawl depth: {data['depth']}\n\n")
+                f.write(f"# Crawl depth: {data['depth']}\n")
+                f.write(f"# Authentication method: {self.auth_mode}\n")
+                f.write(f"# Image processing: {'enabled' if self.download_images else 'disabled'}\n")
+                f.write(f"# Link fixing: {'enabled' if self.fix_links else 'disabled'}\n\n")
                 f.write(data['content'])
             
             logging.info(f"Saved: {filepath}")
